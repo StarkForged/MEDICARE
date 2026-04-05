@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShiftConnect — Healthcare Staffing</title>
+  <!-- React + Babel via CDN (development build) -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; }
+  </style>
+</head>
+<body>
+  <div id="root"
+    data-role="{{ role }}"
+    data-label="{{ label }}"
+    data-sub="{{ sub }}"
+    data-username="{{ username }}"
+  ></div>
+
+  <script type="text/babel">
+    {% verbatim %}
+    const { useState, useEffect, useCallback } = React;
+
+    // ── API helpers ────────────────────────────────────────────────────────────
+    const API = {
+      get: (url) => fetch(url).then(r => r.json()),
+      post: (url, body) => fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+        body: JSON.stringify(body),
+      }).then(r => r.json()),
+    };
+
+    function getCookie(name) {
+      const value = `; ${document.cookie}`;
+      const parts = value.split(`; ${name}=`);
+      if (parts.length === 2) return parts.pop().split(';').shift();
+      return '';
+    }
+
+    // ── Icons ──────────────────────────────────────────────────────────────────
+    const Icon = ({ name, size = 20 }) => {
+      const s = { width: size, height: size, display: "inline-block", verticalAlign: "middle" };
+      const icons = {
+        dashboard: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>,
+        shifts: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>,
+        workers: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>,
+        hospital: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>,
+        post: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+        clients: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/></svg>,
+        check: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg>,
+        x: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
+        bell: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>,
+        live: <svg style={{...s, width: 10, height: 10}} viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#22c55e"/></svg>,
+        arrow: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6"/></svg>,
+        menu: <svg style={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>,
+      };
+      return icons[name] || null;
+    };
+
+    // ── Shared Components ──────────────────────────────────────────────────────
+    const Badge = ({ type, children }) => {
+      const colors = {
+        open: { bg: "#dbeafe", color: "#1d4ed8", border: "#93c5fd" },
+        filled: { bg: "#dcfce7", color: "#15803d", border: "#86efac" },
+        approved: { bg: "#dcfce7", color: "#15803d", border: "#86efac" },
+        pending: { bg: "#fef9c3", color: "#a16207", border: "#fde047" },
+        rejected: { bg: "#fee2e2", color: "#b91c1c", border: "#fca5a5" },
+        high: { bg: "#fee2e2", color: "#b91c1c", border: "#fca5a5" },
+        medium: { bg: "#fef9c3", color: "#a16207", border: "#fde047" },
+        low: { bg: "#dbeafe", color: "#1d4ed8", border: "#93c5fd" },
+        active: { bg: "#dcfce7", color: "#15803d", border: "#86efac" },
+      };
+      const c = colors[type] || colors.open;
+      return (
+        <span style={{
+          display: "inline-block", padding: "3px 10px", borderRadius: 20, fontSize: 11,
+          fontWeight: 600, letterSpacing: 0.3, textTransform: "uppercase",
+          background: c.bg, color: c.color, border: `1px solid ${c.border}`,
+        }}>{children}</span>
+      );
+    };
+
+    const SummaryCard = ({ label, value, sub, accent }) => (
+      <div style={{
+        background: "#fff", borderRadius: 14, padding: "22px 24px",
+        border: "1px solid #e8edf3", position: "relative", overflow: "hidden",
+        flex: "1 1 200px", minWidth: 180,
+      }}>
+        <div style={{
+          position: "absolute", top: 0, left: 0, right: 0, height: 3,
+          background: accent || "#2563eb",
+        }}/>
+        <div style={{ fontSize: 12, color: "#6b7280", fontWeight: 500, marginBottom: 6, letterSpacing: 0.4, textTransform: "uppercase" }}>{label}</div>
+        <div style={{ fontSize: 32, fontWeight: 700, color: "#111827", lineHeight: 1 }}>{value}</div>
+        {sub && <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 6 }}>{sub}</div>}
+      </div>
+    );
+
+    const Modal = ({ open, onClose, title, children }) => {
+      if (!open) return null;
+      return (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 1000, display: "flex",
+          alignItems: "center", justifyContent: "center",
+        }} onClick={onClose}>
+          <div style={{ position: "absolute", inset: 0, background: "rgba(15,23,42,0.45)", backdropFilter: "blur(4px)" }}/>
+          <div onClick={e => e.stopPropagation()} style={{
+            position: "relative", background: "#fff", borderRadius: 16, padding: 32,
+            width: "min(460px, 92vw)", boxShadow: "0 25px 60px rgba(0,0,0,0.18)",
+            animation: "modalIn 0.25s ease",
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#111827" }}>{title}</h3>
+              <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#9ca3af", padding: 4 }}><Icon name="x" size={20}/></button>
+            </div>
+            {children}
+          </div>
+        </div>
+      );
+    };
+
+    const inputStyle = {
+      width: "100%", padding: "10px 14px", borderRadius: 10, border: "1px solid #d1d5db",
+      fontSize: 14, outline: "none", boxSizing: "border-box", fontFamily: "inherit",
+      transition: "border 0.2s",
+    };
+
+    const btnPrimary = {
+      background: "#2563eb", color: "#fff", border: "none", borderRadius: 10,
+      padding: "10px 22px", fontSize: 14, fontWeight: 600, cursor: "pointer",
+      fontFamily: "inherit", transition: "background 0.2s",
+    };
+
+    const btnSecondary = {
+      background: "#f1f5f9", color: "#334155", border: "1px solid #e2e8f0", borderRadius: 10,
+      padding: "10px 22px", fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: "inherit",
+    };
+
+    // ── Client Dashboard ───────────────────────────────────────────────────────
+    const ClientDashboard = () => {
+      const [shifts, setShifts] = useState([]);
+      const [allWorkers, setAllWorkers] = useState([]);
+      const [assignModal, setAssignModal] = useState(null);
+      const [selectedWorker, setSelectedWorker] = useState("");
+      const [assignSuccess, setAssignSuccess] = useState(null);
+      const [tab, setTab] = useState("shifts");
+
+      useEffect(() => {
+        API.get('/api/shifts/').then(setShifts);
+        API.get('/api/workers/').then(setAllWorkers);
+      }, []);
+
+      const approvedWorkers = allWorkers.filter(w => w.status === "approved");
+      const stats = {
+        total: allWorkers.length,
+        approved: approvedWorkers.length,
+        open: shifts.filter(s => s.status === "open").length,
+        filled: shifts.filter(s => s.status === "filled").length,
+      };
+
+      const handleAssign = () => {
+        if (!selectedWorker) return;
+        const worker = approvedWorkers.find(w => w.id === selectedWorker);
+        API.post(`/api/shifts/${assignModal.id}/assign/`, { worker_id: selectedWorker }).then(() => {
+          setShifts(prev => prev.map(s => s.id === assignModal.id ? { ...s, status: "filled", filledBy: worker.name } : s));
+          setAssignSuccess({ shift: assignModal, worker });
+          setAssignModal(null);
+          setSelectedWorker("");
+          setTimeout(() => setAssignSuccess(null), 4000);
+        });
+      };
+
+      return (
+        <div>
+          {/* Summary Cards */}
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 28 }}>
+            <SummaryCard label="Total Workers" value={stats.total} sub="In your roster" accent="#6366f1"/>
+            <SummaryCard label="Approved" value={stats.approved} sub="Ready to assign" accent="#22c55e"/>
+            <SummaryCard label="Open Shifts" value={stats.open} sub="Available now" accent="#2563eb"/>
+            <SummaryCard label="Filled Shifts" value={stats.filled} sub="By your team" accent="#f59e0b"/>
+          </div>
+
+          {/* Success Toast */}
+          {assignSuccess && (
+            <div style={{
+              background: "#dcfce7", border: "1px solid #86efac", borderRadius: 12,
+              padding: "14px 20px", marginBottom: 20, display: "flex", alignItems: "center", gap: 10,
+              animation: "slideDown 0.3s ease",
+            }}>
+              <Icon name="check" size={18}/>
+              <span style={{ color: "#15803d", fontSize: 14, fontWeight: 500 }}>
+                <strong>{assignSuccess.worker.name}</strong> assigned to shift {assignSuccess.shift.id} at {assignSuccess.shift.hospital}
+              </span>
+            </div>
+          )}
+
+          {/* Tabs */}
+          <div style={{ display: "flex", gap: 4, marginBottom: 20, background: "#f1f5f9", borderRadius: 12, padding: 4, width: "fit-content" }}>
+            {["shifts", "workers"].map(t => (
+              <button key={t} onClick={() => setTab(t)} style={{
+                padding: "8px 20px", borderRadius: 10, border: "none", cursor: "pointer",
+                fontSize: 13, fontWeight: 600, fontFamily: "inherit", textTransform: "capitalize",
+                background: tab === t ? "#fff" : "transparent",
+                color: tab === t ? "#111827" : "#6b7280",
+                boxShadow: tab === t ? "0 1px 3px rgba(0,0,0,0.08)" : "none",
+                transition: "all 0.2s",
+              }}>
+                {t === "shifts" ? "Live Shift Feed" : "My Workers"}
+              </button>
+            ))}
+          </div>
+
+          {tab === "shifts" ? (
+            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", overflow: "hidden" }}>
+              <div style={{
+                padding: "16px 22px", borderBottom: "1px solid #f1f5f9",
+                display: "flex", alignItems: "center", gap: 8,
+              }}>
+                <Icon name="live"/><span style={{ fontSize: 13, fontWeight: 600, color: "#16a34a" }}>Live</span>
+                <span style={{ fontSize: 13, color: "#9ca3af", marginLeft: 4 }}>Shifts update in real-time • First-come, first-served</span>
+              </div>
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+                  <thead>
+                    <tr style={{ background: "#f8fafc" }}>
+                      {["Shift ID", "Facility", "Date & Time", "Role", "Location", "Status", "Posted", "Action"].map(h => (
+                        <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 11.5, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shifts.map((s, i) => (
+                      <tr key={s.id} style={{ borderTop: i ? "1px solid #f1f5f9" : "none", transition: "background 0.15s" }}
+                        onMouseEnter={e => e.currentTarget.style.background = "#f8fafc"}
+                        onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                        <td style={{ padding: "14px 16px", fontWeight: 600, color: "#334155" }}>{s.id}</td>
+                        <td style={{ padding: "14px 16px", color: "#111827", fontWeight: 500 }}>{s.hospital}</td>
+                        <td style={{ padding: "14px 16px", color: "#334155", whiteSpace: "nowrap" }}>
+                          <div style={{ fontWeight: 500 }}>{s.date}</div>
+                          <div style={{ fontSize: 12, color: "#9ca3af" }}>{s.time}</div>
+                        </td>
+                        <td style={{ padding: "14px 16px", color: "#334155" }}>{s.role}</td>
+                        <td style={{ padding: "14px 16px", color: "#64748b" }}>{s.location}</td>
+                        <td style={{ padding: "14px 16px" }}>
+                          <Badge type={s.status}>{s.status}</Badge>
+                        </td>
+                        <td style={{ padding: "14px 16px", color: "#9ca3af", fontSize: 12 }}>{s.postedAt}</td>
+                        <td style={{ padding: "14px 16px" }}>
+                          {s.status === "open" ? (
+                            <button onClick={() => { setAssignModal(s); setSelectedWorker(""); }} style={{
+                              ...btnPrimary, padding: "7px 16px", fontSize: 12.5, borderRadius: 8,
+                            }}>Assign Worker</button>
+                          ) : (
+                            <span style={{ fontSize: 12, color: "#9ca3af", fontStyle: "italic" }}>Filled by {s.filledBy}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", overflow: "hidden" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+                <thead>
+                  <tr style={{ background: "#f8fafc" }}>
+                    {["Name", "Role", "Phone", "Approval Status"].map(h => (
+                      <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 11.5, textTransform: "uppercase", letterSpacing: 0.5 }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {allWorkers.map((w, i) => (
+                    <tr key={w.id} style={{ borderTop: i ? "1px solid #f1f5f9" : "none" }}
+                      onMouseEnter={e => e.currentTarget.style.background = "#f8fafc"}
+                      onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                      <td style={{ padding: "14px 16px", fontWeight: 600, color: "#111827" }}>{w.name}</td>
+                      <td style={{ padding: "14px 16px", color: "#334155" }}>{w.role}</td>
+                      <td style={{ padding: "14px 16px", color: "#64748b" }}>{w.phone}</td>
+                      <td style={{ padding: "14px 16px" }}><Badge type={w.status}>{w.status}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Assign Worker Modal */}
+          <Modal open={!!assignModal} onClose={() => setAssignModal(null)} title="Assign Worker to Shift">
+            {assignModal && (
+              <div>
+                <div style={{ background: "#f8fafc", borderRadius: 12, padding: 16, marginBottom: 20 }}>
+                  <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 4 }}>Shift Details</div>
+                  <div style={{ fontWeight: 600, color: "#111827", marginBottom: 2 }}>{assignModal.hospital} — {assignModal.location}</div>
+                  <div style={{ fontSize: 13, color: "#64748b" }}>{assignModal.date} • {assignModal.time} • {assignModal.role}</div>
+                </div>
+                <label style={{ fontSize: 13, fontWeight: 600, color: "#334155", display: "block", marginBottom: 6 }}>Select Approved Worker</label>
+                <select value={selectedWorker} onChange={e => setSelectedWorker(e.target.value)} style={{ ...inputStyle, marginBottom: 6, cursor: "pointer" }}>
+                  <option value="">— Choose a worker —</option>
+                  {approvedWorkers.filter(w => w.role === assignModal.role || true).map(w => (
+                    <option key={w.id} value={w.id}>{w.name} — {w.role}</option>
+                  ))}
+                </select>
+                {!selectedWorker && <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 12 }}>Please select a worker to continue</div>}
+                <div style={{ fontSize: 11, color: "#9ca3af", marginBottom: 20 }}>Only your approved workers are shown. First client to assign gets the shift.</div>
+                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                  <button onClick={() => setAssignModal(null)} style={btnSecondary}>Cancel</button>
+                  <button onClick={handleAssign} disabled={!selectedWorker} style={{
+                    ...btnPrimary, opacity: selectedWorker ? 1 : 0.5,
+                    cursor: selectedWorker ? "pointer" : "not-allowed",
+                  }}>Confirm Assignment</button>
+                </div>
+              </div>
+            )}
+          </Modal>
+        </div>
+      );
+    };
+
+    // ── Hospital Dashboard ─────────────────────────────────────────────────────
+    const HospitalDashboard = () => {
+      const [shifts, setShifts] = useState([]);
+      const [form, setForm] = useState({ date: "", time: "", role: "", location: "" });
+      const [tab, setTab] = useState("posted");
+
+      useEffect(() => {
+        API.get("/api/shifts/?hospital=St.%20Mary's%20Hospital").then(setShifts);
+      }, []);
+
+      const handlePost = () => {
+        if (!form.date || !form.role || !form.location || !form.time) return;
+        API.post('/api/shifts/post/', form).then(newShift => {
+          setShifts(prev => [newShift, ...prev]);
+          setForm({ date: "", time: "", role: "", location: "" });
+          setTab("posted");
+        });
+      };
+
+      return (
+        <div>
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 28 }}>
+            <SummaryCard label="Total Posted" value={shifts.length} sub="All shifts" accent="#2563eb"/>
+            <SummaryCard label="Open" value={shifts.filter(s => s.status === "open").length} sub="Awaiting fill" accent="#f59e0b"/>
+            <SummaryCard label="Filled" value={shifts.filter(s => s.status === "filled").length} sub="Workers assigned" accent="#22c55e"/>
+          </div>
+
+          <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 4, background: "#f1f5f9", borderRadius: 12, padding: 4 }}>
+              {["posted", "new"].map(t => (
+                <button key={t} onClick={() => { setTab(t); }} style={{
+                  padding: "8px 20px", borderRadius: 10, border: "none", cursor: "pointer",
+                  fontSize: 13, fontWeight: 600, fontFamily: "inherit",
+                  background: tab === t ? "#fff" : "transparent",
+                  color: tab === t ? "#111827" : "#6b7280",
+                  boxShadow: tab === t ? "0 1px 3px rgba(0,0,0,0.08)" : "none",
+                }}>
+                  {t === "posted" ? "Posted Shifts" : "Post New Shift"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {tab === "new" ? (
+            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", padding: 28, maxWidth: 520 }}>
+              <h3 style={{ margin: "0 0 20px", fontSize: 16, fontWeight: 700, color: "#111827" }}>Post a New Shift Requirement</h3>
+              <div style={{ display: "grid", gap: 16 }}>
+                <div>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#334155", display: "block", marginBottom: 6 }}>Date</label>
+                  <input type="date" value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} style={inputStyle}/>
+                </div>
+                <div>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#334155", display: "block", marginBottom: 6 }}>Time Slot</label>
+                  <select value={form.time} onChange={e => setForm(f => ({ ...f, time: e.target.value }))} style={{ ...inputStyle, cursor: "pointer" }}>
+                    <option value="">— Select —</option>
+                    <option>07:00 – 15:00</option>
+                    <option>07:00 – 19:00</option>
+                    <option>15:00 – 23:00</option>
+                    <option>19:00 – 07:00</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#334155", display: "block", marginBottom: 6 }}>Role Required</label>
+                  <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))} style={{ ...inputStyle, cursor: "pointer" }}>
+                    <option value="">— Select —</option>
+                    <option>Registered Nurse</option>
+                    <option>Healthcare Assistant</option>
+                    <option>Senior Carer</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: "#334155", display: "block", marginBottom: 6 }}>Location / Ward</label>
+                  <input placeholder="e.g. Ward 3B" value={form.location} onChange={e => setForm(f => ({ ...f, location: e.target.value }))} style={inputStyle}/>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 24 }}>
+                <button onClick={() => setTab("posted")} style={btnSecondary}>Cancel</button>
+                <button onClick={handlePost} style={{
+                  ...btnPrimary, opacity: (form.date && form.time && form.role && form.location) ? 1 : 0.5,
+                }}>Post Shift</button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", overflow: "hidden" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+                <thead>
+                  <tr style={{ background: "#f8fafc" }}>
+                    {["Shift ID", "Date & Time", "Role", "Location", "Status", "Assigned Worker"].map(h => (
+                      <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 11.5, textTransform: "uppercase", letterSpacing: 0.5 }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {shifts.map((s, i) => (
+                    <tr key={s.id} style={{ borderTop: i ? "1px solid #f1f5f9" : "none" }}
+                      onMouseEnter={e => e.currentTarget.style.background = "#f8fafc"}
+                      onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                      <td style={{ padding: "14px 16px", fontWeight: 600, color: "#334155" }}>{s.id}</td>
+                      <td style={{ padding: "14px 16px" }}>
+                        <div style={{ fontWeight: 500, color: "#111827" }}>{s.date}</div>
+                        <div style={{ fontSize: 12, color: "#9ca3af" }}>{s.time}</div>
+                      </td>
+                      <td style={{ padding: "14px 16px", color: "#334155" }}>{s.role}</td>
+                      <td style={{ padding: "14px 16px", color: "#64748b" }}>{s.location}</td>
+                      <td style={{ padding: "14px 16px" }}><Badge type={s.status}>{s.status}</Badge></td>
+                      <td style={{ padding: "14px 16px", color: s.filledBy ? "#111827" : "#9ca3af", fontWeight: s.filledBy ? 500 : 400 }}>
+                        {s.filledBy || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    // ── Group Admin Dashboard ──────────────────────────────────────────────────
+    const GroupAdminDashboard = () => {
+      const [workers, setWorkers] = useState([]);
+      const [clients, setClients] = useState([]);
+      const [allShifts, setAllShifts] = useState([]);
+      const [hospitals, setHospitals] = useState([]);
+      const [tab, setTab] = useState("overview");
+
+      useEffect(() => {
+        API.get('/api/workers/').then(setWorkers);
+        API.get('/api/clients/').then(setClients);
+        API.get('/api/shifts/').then(setAllShifts);
+        API.get('/api/hospitals/').then(setHospitals);
+      }, []);
+
+      const handleWorkerAction = (id, action) => {
+        API.post(`/api/workers/${id}/action/`, { action }).then(() => {
+          setWorkers(prev => prev.map(w => w.id === id ? { ...w, status: action } : w));
+        });
+      };
+
+      return (
+        <div>
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 28 }}>
+            <SummaryCard label="Active Clients" value={clients.length} sub="Under this group" accent="#6366f1"/>
+            <SummaryCard label="Hospitals" value={hospitals.length} sub="Posting shifts" accent="#2563eb"/>
+            <SummaryCard label="Total Shifts" value={allShifts.length} sub={`${allShifts.filter(s=>s.status==='open').length} open`} accent="#f59e0b"/>
+            <SummaryCard label="Workers" value={workers.length} sub={`${workers.filter(w=>w.status==='pending').length} pending review`} accent="#22c55e"/>
+          </div>
+
+          <div style={{ display: "flex", gap: 4, marginBottom: 20, background: "#f1f5f9", borderRadius: 12, padding: 4, width: "fit-content" }}>
+            {["overview", "clients", "workers", "shifts"].map(t => (
+              <button key={t} onClick={() => setTab(t)} style={{
+                padding: "8px 20px", borderRadius: 10, border: "none", cursor: "pointer",
+                fontSize: 13, fontWeight: 600, fontFamily: "inherit", textTransform: "capitalize",
+                background: tab === t ? "#fff" : "transparent",
+                color: tab === t ? "#111827" : "#6b7280",
+                boxShadow: tab === t ? "0 1px 3px rgba(0,0,0,0.08)" : "none",
+              }}>{t === "overview" ? "Overview" : t === "clients" ? "Clients" : t === "workers" ? "Worker Approvals" : "All Shifts"}</button>
+            ))}
+          </div>
+
+          {tab === "overview" && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 20 }}>
+              <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", padding: 22 }}>
+                <h4 style={{ margin: "0 0 16px", fontSize: 14, fontWeight: 700, color: "#111827" }}>Recent Activity</h4>
+                {[
+                  { text: "Sarah Obi assigned to SH-003 at Royal Infirmary", time: "22 min ago", type: "fill" },
+                  { text: "Oakfield Care Home posted a new shift (SH-002)", time: "8 min ago", type: "post" },
+                  { text: "Daniel Kofi submitted for approval by Apex Healthcare", time: "1 hr ago", type: "worker" },
+                  { text: "James Patel assigned to SH-006 at Greenfield Lodge", time: "2 hr ago", type: "fill" },
+                ].map((a, i) => (
+                  <div key={i} style={{ padding: "12px 0", borderTop: i ? "1px solid #f1f5f9" : "none", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                    <span style={{ fontSize: 13, color: "#334155", lineHeight: 1.5 }}>{a.text}</span>
+                    <span style={{ fontSize: 11, color: "#9ca3af", whiteSpace: "nowrap", flexShrink: 0 }}>{a.time}</span>
+                  </div>
+                ))}
+              </div>
+              <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", padding: 22 }}>
+                <h4 style={{ margin: "0 0 16px", fontSize: 14, fontWeight: 700, color: "#111827" }}>Hospitals & Care Homes</h4>
+                {hospitals.map((h, i) => (
+                  <div key={h.id} style={{ padding: "12px 0", borderTop: i ? "1px solid #f1f5f9" : "none", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, color: "#111827" }}>{h.name}</div>
+                      <div style={{ fontSize: 12, color: "#9ca3af" }}>{h.location}</div>
+                    </div>
+                    <span style={{ fontSize: 12, color: "#64748b", fontWeight: 500 }}>{h.shifts} shifts</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === "clients" && (
+            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", overflow: "hidden" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+                <thead>
+                  <tr style={{ background: "#f8fafc" }}>
+                    {["Client ID", "Agency Name", "Workers", "Shifts Filled", "Status"].map(h => (
+                      <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 11.5, textTransform: "uppercase", letterSpacing: 0.5 }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {clients.map((c, i) => (
+                    <tr key={c.id} style={{ borderTop: i ? "1px solid #f1f5f9" : "none" }}
+                      onMouseEnter={e => e.currentTarget.style.background = "#f8fafc"}
+                      onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                      <td style={{ padding: "14px 16px", fontWeight: 600, color: "#334155" }}>{c.id}</td>
+                      <td style={{ padding: "14px 16px", fontWeight: 600, color: "#111827" }}>{c.name}</td>
+                      <td style={{ padding: "14px 16px", color: "#334155" }}>{c.workers}</td>
+                      <td style={{ padding: "14px 16px", color: "#334155" }}>{c.shifts}</td>
+                      <td style={{ padding: "14px 16px" }}><Badge type={c.status}>{c.status}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {tab === "workers" && (
+            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", overflow: "hidden" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+                <thead>
+                  <tr style={{ background: "#f8fafc" }}>
+                    {["Name", "Role", "Status", "Actions"].map(h => (
+                      <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 11.5, textTransform: "uppercase", letterSpacing: 0.5 }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {workers.map((w, i) => (
+                    <tr key={w.id} style={{ borderTop: i ? "1px solid #f1f5f9" : "none" }}
+                      onMouseEnter={e => e.currentTarget.style.background = "#f8fafc"}
+                      onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                      <td style={{ padding: "14px 16px", fontWeight: 600, color: "#111827" }}>{w.name}</td>
+                      <td style={{ padding: "14px 16px", color: "#334155" }}>{w.role}</td>
+                      <td style={{ padding: "14px 16px" }}><Badge type={w.status}>{w.status}</Badge></td>
+                      <td style={{ padding: "14px 16px" }}>
+                        {w.status === "pending" ? (
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button onClick={() => handleWorkerAction(w.id, "approved")} style={{
+                              ...btnPrimary, padding: "6px 14px", fontSize: 12, borderRadius: 8,
+                              background: "#22c55e",
+                            }}>Approve</button>
+                            <button onClick={() => handleWorkerAction(w.id, "rejected")} style={{
+                              ...btnSecondary, padding: "6px 14px", fontSize: 12, borderRadius: 8,
+                              color: "#b91c1c", borderColor: "#fca5a5",
+                            }}>Reject</button>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 12, color: "#9ca3af", fontStyle: "italic" }}>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {tab === "shifts" && (
+            <div style={{ background: "#fff", borderRadius: 14, border: "1px solid #e8edf3", overflow: "hidden" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+                <thead>
+                  <tr style={{ background: "#f8fafc" }}>
+                    {["Shift ID", "Facility", "Date & Time", "Role", "Status", "Assigned To"].map(h => (
+                      <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 11.5, textTransform: "uppercase", letterSpacing: 0.5 }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {allShifts.map((s, i) => (
+                    <tr key={s.id} style={{ borderTop: i ? "1px solid #f1f5f9" : "none" }}
+                      onMouseEnter={e => e.currentTarget.style.background = "#f8fafc"}
+                      onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                      <td style={{ padding: "14px 16px", fontWeight: 600, color: "#334155" }}>{s.id}</td>
+                      <td style={{ padding: "14px 16px", fontWeight: 500, color: "#111827" }}>{s.hospital}</td>
+                      <td style={{ padding: "14px 16px" }}>
+                        <div style={{ fontWeight: 500, color: "#111827" }}>{s.date}</div>
+                        <div style={{ fontSize: 12, color: "#9ca3af" }}>{s.time}</div>
+                      </td>
+                      <td style={{ padding: "14px 16px", color: "#334155" }}>{s.role}</td>
+                      <td style={{ padding: "14px 16px" }}><Badge type={s.status}>{s.status}</Badge></td>
+                      <td style={{ padding: "14px 16px", color: s.filledBy ? "#111827" : "#9ca3af" }}>{s.filledBy || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    // ── Main App ───────────────────────────────────────────────────────────────
+    // Role, label, and username are injected by Django via data attributes on #root.
+    function App() {
+      const rootEl = document.getElementById('root');
+      const role     = rootEl.dataset.role     || "client";
+      const label    = rootEl.dataset.label    || "ShiftConnect";
+      const sub      = rootEl.dataset.sub      || "";
+      const username = rootEl.dataset.username || "";
+
+      const [navItem, setNavItem] = useState("dashboard");
+      const [sidebarOpen, setSidebarOpen] = useState(true);
+      const [now, setNow] = useState(new Date());
+
+      useEffect(() => {
+        const t = setInterval(() => setNow(new Date()), 60000);
+        return () => clearInterval(t);
+      }, []);
+
+      const navMap = {
+        client: [
+          { id: "dashboard", icon: "dashboard", label: "Dashboard" },
+          { id: "shifts",    icon: "shifts",    label: "Live Shifts" },
+          { id: "workers",   icon: "workers",   label: "My Workers" },
+        ],
+        hospital: [
+          { id: "dashboard", icon: "dashboard", label: "Dashboard" },
+          { id: "post",      icon: "post",      label: "Post Shift" },
+          { id: "shifts",    icon: "shifts",    label: "My Shifts" },
+        ],
+        admin: [
+          { id: "dashboard", icon: "dashboard", label: "Overview" },
+          { id: "clients",   icon: "clients",   label: "Clients" },
+          { id: "workers",   icon: "workers",   label: "Worker Approvals" },
+          { id: "shifts",    icon: "shifts",    label: "All Shifts" },
+          { id: "hospitals", icon: "hospital",  label: "Hospitals" },
+        ],
+      };
+
+      const nav = navMap[role] || navMap.client;
+
+      return (
+        <div style={{
+          fontFamily: "'DM Sans', 'Segoe UI', system-ui, sans-serif",
+          display: "flex", height: "100vh", background: "#f4f7fb", overflow: "hidden",
+        }}>
+          <style>{`
+            @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap');
+            @keyframes modalIn { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
+            @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+            @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+            * { box-sizing: border-box; }
+            ::-webkit-scrollbar { width: 6px; }
+            ::-webkit-scrollbar-track { background: transparent; }
+            ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+            select:focus, input:focus { border-color: #2563eb !important; box-shadow: 0 0 0 3px rgba(37,99,235,0.1); }
+          `}</style>
+
+          {/* Sidebar */}
+          <aside style={{
+            width: sidebarOpen ? 250 : 0, background: "#0f172a", color: "#fff",
+            display: "flex", flexDirection: "column", transition: "width 0.3s",
+            overflow: "hidden", flexShrink: 0, position: "relative",
+          }}>
+            <div style={{ padding: "24px 20px 20px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+                <div style={{
+                  width: 34, height: 34, borderRadius: 10, background: "linear-gradient(135deg, #3b82f6, #1d4ed8)",
+                  display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 14,
+                }}>S+</div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14, whiteSpace: "nowrap" }}>ShiftConnect</div>
+                  <div style={{ fontSize: 11, color: "#94a3b8" }}>Healthcare Staffing</div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: "16px 12px 8px" }}>
+              <div style={{ fontSize: 10, color: "#64748b", fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", padding: "0 8px", marginBottom: 8 }}>Navigation</div>
+              {nav.map(n => (
+                <button key={n.id} onClick={() => setNavItem(n.id)} style={{
+                  width: "100%", display: "flex", alignItems: "center", gap: 10,
+                  padding: "10px 12px", borderRadius: 10, border: "none", cursor: "pointer",
+                  background: navItem === n.id ? "rgba(37,99,235,0.2)" : "transparent",
+                  color: navItem === n.id ? "#60a5fa" : "#94a3b8",
+                  fontSize: 13.5, fontWeight: 500, fontFamily: "inherit", marginBottom: 2,
+                  transition: "all 0.15s", textAlign: "left",
+                }}>
+                  <Icon name={n.icon} size={18}/>{n.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Signed-in user + Logout */}
+            <div style={{ marginTop: "auto", padding: "16px 12px 16px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px", marginBottom: 12 }}>
+                <div style={{
+                  width: 30, height: 30, borderRadius: "50%",
+                  background: "linear-gradient(135deg, #3b82f6, #6366f1)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  color: "#fff", fontWeight: 700, fontSize: 12, flexShrink: 0,
+                }}>{username.charAt(0).toUpperCase()}</div>
+                <div style={{ overflow: "hidden" }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "#e2e8f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{username}</div>
+                  <div style={{ fontSize: 11, color: "#64748b", textTransform: "capitalize" }}>{role}</div>
+                </div>
+              </div>
+              <a href="/logout/" style={{
+                width: "100%", display: "flex", alignItems: "center", gap: 10,
+                padding: "9px 12px", borderRadius: 8, border: "none", cursor: "pointer",
+                background: "transparent", color: "#64748b",
+                fontSize: 12.5, fontWeight: 500, fontFamily: "inherit",
+                transition: "all 0.15s", textDecoration: "none",
+              }}
+              onMouseEnter={e => { e.currentTarget.style.background = "rgba(239,68,68,0.12)"; e.currentTarget.style.color = "#f87171"; }}
+              onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "#64748b"; }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
+                  <polyline points="16 17 21 12 16 7"/>
+                  <line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+                Sign Out
+              </a>
+            </div>
+          </aside>
+
+          {/* Main */}
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+            {/* Top Header */}
+            <header style={{
+              background: "#fff", borderBottom: "1px solid #e8edf3", padding: "0 28px",
+              height: 62, display: "flex", alignItems: "center", justifyContent: "space-between",
+              flexShrink: 0,
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                <button onClick={() => setSidebarOpen(!sidebarOpen)} style={{
+                  background: "none", border: "none", cursor: "pointer", color: "#64748b", padding: 4,
+                }}><Icon name="menu" size={20}/></button>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15, color: "#111827" }}>{label}</div>
+                  <div style={{ fontSize: 11.5, color: "#9ca3af" }}>{sub}</div>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ animation: "pulse 2s infinite" }}><Icon name="live"/></span>
+                  <span style={{ fontSize: 12, color: "#16a34a", fontWeight: 500 }}>Live</span>
+                </div>
+                <div style={{ position: "relative" }}>
+                  <button style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b", padding: 4 }}>
+                    <Icon name="bell" size={20}/>
+                  </button>
+                  <span style={{
+                    position: "absolute", top: 2, right: 2, width: 8, height: 8,
+                    borderRadius: "50%", background: "#ef4444", border: "2px solid #fff",
+                  }}/>
+                </div>
+                <a href="/logout/" title="Sign out" style={{ textDecoration: "none" }}>
+                  <div style={{
+                    width: 34, height: 34, borderRadius: "50%",
+                    background: "linear-gradient(135deg, #3b82f6, #6366f1)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    color: "#fff", fontWeight: 700, fontSize: 13, cursor: "pointer",
+                  }}>
+                    {username.charAt(0).toUpperCase()}
+                  </div>
+                </a>
+              </div>
+            </header>
+
+            {/* Content */}
+            <main style={{ flex: 1, overflow: "auto", padding: 28 }}>
+              <div style={{ maxWidth: 1200 }}>
+                {/* Page Title */}
+                <div style={{ marginBottom: 24 }}>
+                  <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: "#111827" }}>
+                    {role === "client" ? "Client Dashboard" : role === "hospital" ? "Hospital Dashboard" : "Group Administration"}
+                  </h1>
+                  <p style={{ margin: "4px 0 0", fontSize: 13, color: "#9ca3af" }}>
+                    {now.toLocaleDateString("en-GB", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
+                    {" · "}
+                    {now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+                  </p>
+                </div>
+
+                {role === "client" && <ClientDashboard />}
+                {role === "hospital" && <HospitalDashboard />}
+                {role === "admin" && <GroupAdminDashboard />}
+              </div>
+            </main>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+    {% endverbatim %}
+  </script>
+</body>
+</html>

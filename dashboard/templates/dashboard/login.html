@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShiftConnect Login</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f3f4f6; color: #111827; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+    .login-card { width: min(420px, 92vw); background: #ffffff; border-radius: 18px; padding: 32px; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.12); }
+    h1 { margin: 0 0 16px; font-size: 24px; }
+    p { margin: 0 0 24px; color: #6b7280; }
+    .field { margin-bottom: 18px; }
+    .field label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: #334155; }
+    .field input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #d1d5db; font-size: 14px; }
+    .button { width: 100%; padding: 12px 14px; background: #2563eb; color: white; border: none; border-radius: 12px; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .error { margin-bottom: 18px; padding: 12px 14px; border-radius: 12px; background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+    .footer { margin-top: 20px; font-size: 13px; color: #6b7280; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="login-card">
+    <h1>ShiftConnect Login</h1>
+    <p>Enter your username and password to continue.</p>
+    {% if error %}
+      <div class="error">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="">
+      {% csrf_token %}
+      <div class="field">
+        <label for="id_username">Username</label>
+        <input type="text" name="username" id="id_username" required autofocus />
+      </div>
+      <div class="field">
+        <label for="id_password">Password</label>
+        <input type="password" name="password" id="id_password" required />
+      </div>
+      <button type="submit" class="button">Sign in</button>
+    </form>
+    <div class="footer">Use <strong>admin/adminpass</strong> or <strong>client_apex/clientpass</strong>.</div>
+  </div>
+</body>
+</html>
